@@ -4,6 +4,7 @@ AI Chat page — question & answer interface with source references and confiden
 
 import streamlit as st
 import json
+import traceback
 from src.ai.chatbot import answer_question
 from src.pdf_processor.vectorstore import store_exists
 from src.auth.database import save_chat_message, get_chat_history
@@ -21,6 +22,7 @@ def show_chat_page():
 
     chat_key = f"chat_{user_id}"
     if chat_key not in st.session_state:
+        # Load persisted messages from DB for this session
         db_msgs = get_chat_history(user_id, session_id)
         st.session_state[chat_key] = [
             {
@@ -34,34 +36,49 @@ def show_chat_page():
 
     messages = st.session_state[chat_key]
 
-    # Display chat history
+    # ── Hint when no messages ────────────────────────────────────────────────
+    if not messages:
+        st.info("💡 Ask anything about your uploaded PDFs! Try: 'Summarise the main points' or 'What is Chapter 2 about?'")
+
+    # ── Chat history display ─────────────────────────────────────────────────
     for msg in messages:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
             if msg["role"] == "assistant":
                 _render_metadata(msg)
 
-    if not messages:
-        st.info("💡 Ask anything about your uploaded PDFs!")
-
-    # Chat input
+    # ── Chat input ────────────────────────────────────────────────────────────
     question = st.chat_input("Ask a question about your PDFs…")
 
     if question:
-        # Display user message
+        # Display user message immediately
         with st.chat_message("user"):
             st.markdown(question)
         messages.append({"role": "user", "content": question, "sources": [], "confidence": None})
         save_chat_message(user_id, session_id, "user", question)
 
-        # Get AI response
+        # Get and display AI response
         with st.chat_message("assistant"):
             with st.spinner("Searching PDFs and thinking…"):
-                history_for_ai = [{"role": m["role"], "content": m["content"]} for m in messages[:-1]]
-                answer, sources, confidence = answer_question(question, session_id, history_for_ai)
+                try:
+                    history_for_ai = [
+                        {"role": m["role"], "content": m["content"]}
+                        for m in messages[:-1]
+                    ]
+                    answer, sources, confidence = answer_question(question, session_id, history_for_ai)
+                except Exception as e:
+                    answer = f"❌ Error generating answer: {e}"
+                    sources, confidence = [], 0.0
+                    with st.expander("Error details"):
+                        st.code(traceback.format_exc())
 
             st.markdown(answer)
-            ai_msg = {"role": "assistant", "content": answer, "sources": sources, "confidence": confidence}
+            ai_msg = {
+                "role": "assistant",
+                "content": answer,
+                "sources": sources,
+                "confidence": confidence,
+            }
             _render_metadata(ai_msg)
 
         messages.append(ai_msg)
@@ -71,15 +88,16 @@ def show_chat_page():
             confidence=confidence,
         )
 
-    # Clear chat
+    # ── Clear chat ────────────────────────────────────────────────────────────
     if messages:
         st.divider()
-        if st.button("🗑️ Clear Chat History"):
+        if st.button("🗑️ Clear Chat History", use_container_width=False):
             st.session_state[chat_key] = []
             st.rerun()
 
 
 def _render_metadata(msg: dict):
+    """Show source pages and confidence score below an AI reply."""
     sources = msg.get("sources", [])
     confidence = msg.get("confidence")
 

@@ -3,8 +3,10 @@ AI Summary page — generate short, detailed, bullet-point, and chapter-wise sum
 """
 
 import streamlit as st
+import traceback
 from src.ai.chatbot import generate_summary
 from src.pdf_processor.vectorstore import store_exists
+from src.utils.export import export_text_to_pdf, export_text_to_docx
 
 
 def show_summary_page():
@@ -17,57 +19,59 @@ def show_summary_page():
 
     pages = st.session_state.get("all_pages", [])
     if not pages:
-        st.warning("PDF pages not found in session. Please re-upload your PDFs.")
+        st.warning("PDF pages not in session. Please re-upload and process your PDFs.")
         return
 
-    # Join all page text
     full_text = "\n\n".join(p["text"] for p in pages)
-
-    st.markdown(f"**{len(pages)} pages** loaded for summarisation.")
+    st.markdown(f"**{len(pages)} pages** available for summarisation.")
 
     summary_type = st.selectbox(
         "Summary Type",
         options=["short", "detailed", "bullet", "chapter"],
         format_func=lambda x: {
-            "short": "📌 Short Summary (3-5 sentences)",
+            "short":    "📌 Short Summary (3-5 sentences)",
             "detailed": "📄 Detailed Summary (comprehensive)",
-            "bullet": "• Bullet Point Summary",
-            "chapter": "📚 Chapter-wise Summary",
+            "bullet":   "• Bullet Point Summary",
+            "chapter":  "📚 Chapter-wise Summary",
         }[x],
+        key="summary_type_select",
     )
 
     if st.button("✨ Generate Summary", type="primary", use_container_width=True):
         with st.spinner(f"Generating {summary_type} summary with Gemini…"):
-            summary = generate_summary(full_text, summary_type)
+            try:
+                summary = generate_summary(full_text, summary_type)
+                st.session_state[f"summary_{summary_type}"] = summary
+            except Exception as e:
+                st.error(f"❌ Summary generation failed: {e}")
+                with st.expander("Error details"):
+                    st.code(traceback.format_exc())
+                return
 
-        st.session_state[f"summary_{summary_type}"] = summary
-
-    # Display cached summary
-    key = f"summary_{summary_type}"
-    if key in st.session_state:
+    # ── Display and export ────────────────────────────────────────────────────
+    cache_key = f"summary_{summary_type}"
+    if cache_key in st.session_state:
+        summary_text = st.session_state[cache_key]
         st.subheader("Summary")
-        st.markdown(st.session_state[key])
+        st.markdown(summary_text)
 
-        # Export buttons
         st.divider()
         col1, col2 = st.columns(2)
         with col1:
-            from src.utils.export import export_text_to_pdf
-            pdf_bytes = export_text_to_pdf("PDF Summary", st.session_state[key])
             st.download_button(
                 "⬇️ Download as PDF",
-                data=pdf_bytes,
-                file_name="summary.pdf",
+                data=export_text_to_pdf("PDF Summary", summary_text),
+                file_name=f"summary_{summary_type}.pdf",
                 mime="application/pdf",
                 use_container_width=True,
+                key=f"summary_dl_pdf_{summary_type}",
             )
         with col2:
-            from src.utils.export import export_text_to_docx
-            docx_bytes = export_text_to_docx("PDF Summary", st.session_state[key])
             st.download_button(
                 "⬇️ Download as DOCX",
-                data=docx_bytes,
-                file_name="summary.docx",
+                data=export_text_to_docx("PDF Summary", summary_text),
+                file_name=f"summary_{summary_type}.docx",
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 use_container_width=True,
+                key=f"summary_dl_docx_{summary_type}",
             )

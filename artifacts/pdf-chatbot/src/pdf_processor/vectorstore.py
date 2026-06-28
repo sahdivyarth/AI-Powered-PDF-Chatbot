@@ -19,8 +19,8 @@ def _store_path(session_id: str) -> str:
 def build_vectorstore(chunks: List[Dict[str, Any]], session_id: str, embed_fn=None):
     """
     Embed chunks and save a numpy-backed vector store.
-    embed_fn: callable that takes List[str] and returns List[List[float]].
-    If None, imports from src.ai.embeddings.
+    embed_fn: callable(List[str]) -> List[List[float]].
+    Defaults to src.ai.embeddings.embed_texts.
     """
     if embed_fn is None:
         from src.ai.embeddings import embed_texts as embed_fn
@@ -55,21 +55,24 @@ def load_vectorstore(session_id: str):
 
 
 def similarity_search(query: str, session_id: str, k: int = 6) -> List[Dict[str, Any]]:
-    """
-    Embed query and return top-k most similar chunks.
-    """
+    """Embed query and return top-k most similar chunks."""
     from src.ai.embeddings import embed_query
 
     matrix, texts, metadatas = load_vectorstore(session_id)
-    if matrix is None:
+    if matrix is None or len(texts) == 0:
         return []
 
-    qvec = np.array(embed_query(query), dtype="float32")
+    raw = embed_query(query)
+    if not raw:
+        return []
+
+    qvec = np.array(raw, dtype="float32")
     norm = np.linalg.norm(qvec)
     if norm > 0:
         qvec = qvec / norm
 
     scores = matrix @ qvec  # cosine similarity (dot product of normalised vecs)
+    k = min(k, len(texts))
     top_k_idx = np.argsort(scores)[::-1][:k]
 
     results = []
