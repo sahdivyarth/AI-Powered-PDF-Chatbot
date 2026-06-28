@@ -1,5 +1,6 @@
 """
 Login and Signup UI pages.
+After a successful signup the user is automatically logged in — no extra click needed.
 """
 
 import streamlit as st
@@ -37,9 +38,7 @@ def _login_form():
                 return
             user = authenticate_user(username, password)
             if user:
-                st.session_state.user = {"id": user.id, "username": user.username, "email": user.email}
-                st.session_state.authenticated = True
-                st.success(f"Welcome back, {user.username}!")
+                _set_session(user)
                 st.rerun()
             else:
                 st.error("Invalid username or password.")
@@ -75,4 +74,16 @@ def _signup_form():
             if err:
                 st.error(f"Registration failed: {err}")
             else:
-                st.success("Account created! Please log in.")
+                # Auto-login immediately after signup — no second click required
+                _set_session(user)
+                st.rerun()
+
+
+def _set_session(user):
+    """Store user info in session state and mark as authenticated."""
+    st.session_state.user = {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+    }
+    st.session_state.authenticated = True

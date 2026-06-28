@@ -2,6 +2,7 @@
 Keyword Search page — search across all indexed PDF pages.
 """
 
+import re
 import streamlit as st
 from src.pdf_processor.extractor import keyword_search
 from src.pdf_processor.vectorstore import store_exists
@@ -20,14 +21,16 @@ def show_search_page():
         st.warning("PDF pages not found in session. Please re-upload your PDFs.")
         return
 
-    keyword = st.text_input("Enter keyword to search", placeholder="e.g. machine learning, Chapter 3, conclusion…")
+    keyword = st.text_input(
+        "Enter keyword to search",
+        placeholder="e.g. machine learning, Chapter 3, conclusion…",
+    )
 
     if st.button("🔎 Search", type="primary") and keyword:
         results = keyword_search(pages, keyword)
         st.session_state["search_results"] = results
         st.session_state["search_keyword"] = keyword
 
-    # Display results
     results = st.session_state.get("search_results")
     kw = st.session_state.get("search_keyword", "")
 
@@ -38,13 +41,20 @@ def show_search_page():
             st.success(f'Found **{len(results)}** matching page(s) for "**{kw}**"')
             for r in results:
                 with st.expander(f"📄 {r['filename']} — Page {r['page_num']}"):
-                    # Highlight the keyword in the snippet
-                    snippet = r["snippet"]
-                    highlighted = snippet.replace(
-                        kw, f"**:violet[{kw}]**"
-                    ).replace(
-                        kw.lower(), f"**:violet[{kw.lower()}]**"
-                    ).replace(
-                        kw.upper(), f"**:violet[{kw.upper()}]**"
-                    )
+                    # Single-pass case-insensitive highlight using re.sub
+                    highlighted = _highlight(r["snippet"], kw)
                     st.markdown(highlighted)
+
+
+def _highlight(text: str, keyword: str) -> str:
+    """Wrap every occurrence of keyword (case-insensitive) in violet bold markup."""
+    if not keyword:
+        return text
+    escaped = re.escape(keyword)
+    # re.sub with IGNORECASE does a single pass — no risk of double-highlighting
+    return re.sub(
+        escaped,
+        lambda m: f"**:violet[{m.group(0)}]**",
+        text,
+        flags=re.IGNORECASE,
+    )
