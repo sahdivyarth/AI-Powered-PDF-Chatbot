@@ -1,0 +1,22 @@
+kind = "web"
+previewPath = "/"
+title = "PDF ChatBot"
+version = "1.0.0"
+id = "artifacts/pdf-chatbot"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19343
+
+[services.development]
+run = "streamlit run /home/runner/workspace/artifacts/pdf-chatbot/app.py --server.port 19343 --server.address 0.0.0.0"
+
+[services.env]
+PORT = "19343"
+BASE_PATH = "/"
