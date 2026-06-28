@@ -1,35 +1,41 @@
 """
-Embedding model using Google Gemini via LangChain's GoogleGenerativeAIEmbeddings.
-Uses langchain-google-genai (already installed) which targets the stable v1 API.
+Embedding model using Google Gemini via the google-genai SDK (v2).
+Uses gemini-embedding-001 which is available on all API keys.
 """
 
 import os
 from typing import List
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from google import genai
 
 
-def _get_model() -> GoogleGenerativeAIEmbeddings:
-    return GoogleGenerativeAIEmbeddings(
-        model="models/text-embedding-004",
-        google_api_key=os.environ.get("GOOGLE_API_KEY", ""),
-    )
+def _client() -> genai.Client:
+    return genai.Client(api_key=os.environ.get("GOOGLE_API_KEY", ""))
 
 
 def embed_texts(texts: List[str]) -> List[List[float]]:
     """
     Embed a list of texts. Returns a list of float vectors (list-of-lists).
-    Batches automatically to stay within API limits.
+    Batches in groups of 50 to stay safely within API limits.
     """
-    model = _get_model()
+    client = _client()
     all_vectors: List[List[float]] = []
-    batch_size = 100
+    batch_size = 50
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
-        vecs = model.embed_documents(batch)
-        all_vectors.extend(vecs)
+        result = client.models.embed_content(
+            model="gemini-embedding-001",
+            contents=batch,
+        )
+        for emb in result.embeddings:
+            all_vectors.append(emb.values)
     return all_vectors
 
 
 def embed_query(query: str) -> List[float]:
     """Embed a single query string."""
-    return _get_model().embed_query(query)
+    client = _client()
+    result = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=[query],
+    )
+    return result.embeddings[0].values
