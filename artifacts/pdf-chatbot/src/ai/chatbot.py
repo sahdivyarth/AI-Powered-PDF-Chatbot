@@ -66,7 +66,7 @@ def _generate(prompt: str, system: str = None) -> str:
                 return response.text
             except ClientError as e:
                 last_error = e
-                if e.status_code == 429:
+                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
                     # Extract suggested retry delay if available
                     wait = RETRY_WAIT
                     delay_match = re.search(r"retry.*?(\d+)s", str(e), re.IGNORECASE)
