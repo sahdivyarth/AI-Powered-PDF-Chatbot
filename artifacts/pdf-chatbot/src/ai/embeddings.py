@@ -16,7 +16,7 @@ def get_api_key() -> str:
 def embed_texts(texts: List[str]) -> List[List[float]]:
     """
     Embed a list of texts using Gemini text-embedding-004.
-    Returns a list of float vectors.
+    Returns a list of float vectors (always a list-of-lists, never a flat list).
     """
     genai.configure(api_key=get_api_key())
     vectors = []
@@ -29,7 +29,12 @@ def embed_texts(texts: List[str]) -> List[List[float]]:
             content=batch,
             task_type="retrieval_document",
         )
-        vectors.extend(result["embedding"])
+        embedding = result["embedding"]
+        # When batch has 1 item the API may return a flat list of floats
+        # instead of a list-of-lists. Normalise to list-of-lists.
+        if embedding and not isinstance(embedding[0], (list, tuple)):
+            embedding = [embedding]
+        vectors.extend(embedding)
     return vectors
 
 

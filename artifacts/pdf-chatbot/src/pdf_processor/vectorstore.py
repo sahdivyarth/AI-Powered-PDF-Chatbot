@@ -31,6 +31,10 @@ def build_vectorstore(chunks: List[Dict[str, Any]], session_id: str, embed_fn=No
     vectors = embed_fn(texts)
     matrix = np.array(vectors, dtype="float32")
 
+    # Guarantee 2-D shape (num_chunks × embedding_dim)
+    if matrix.ndim == 1:
+        matrix = matrix.reshape(1, -1)
+
     # L2-normalise for cosine similarity via dot product
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     norms = np.where(norms == 0, 1, norms)
