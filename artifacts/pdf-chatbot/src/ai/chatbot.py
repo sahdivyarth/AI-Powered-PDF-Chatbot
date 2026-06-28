@@ -8,7 +8,7 @@ import re
 from typing import List, Dict, Any, Tuple
 
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain.schema import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
 from src.pdf_processor.vectorstore import similarity_search
 
@@ -72,7 +72,6 @@ def answer_question(
             if turn["role"] == "user":
                 messages.append(HumanMessage(content=turn["content"]))
             else:
-                from langchain.schema import AIMessage
                 messages.append(AIMessage(content=turn["content"]))
 
     user_message = f"""Context from PDFs:
