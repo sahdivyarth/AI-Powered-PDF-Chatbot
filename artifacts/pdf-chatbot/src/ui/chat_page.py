@@ -1,5 +1,6 @@
 """
 AI Chat page — question & answer interface with source references and confidence scores.
+Shows a user-friendly rate-limit message instead of a raw API error.
 """
 
 import streamlit as st
@@ -22,7 +23,6 @@ def show_chat_page():
 
     chat_key = f"chat_{user_id}"
     if chat_key not in st.session_state:
-        # Load persisted messages from DB for this session
         db_msgs = get_chat_history(user_id, session_id)
         st.session_state[chat_key] = [
             {
@@ -38,7 +38,7 @@ def show_chat_page():
 
     # ── Hint when no messages ────────────────────────────────────────────────
     if not messages:
-        st.info("💡 Ask anything about your uploaded PDFs! Try: 'Summarise the main points' or 'What is Chapter 2 about?'")
+        st.info("💡 Ask anything about your uploaded PDFs! e.g. 'Summarise the main points' or 'What is on page 3?'")
 
     # ── Chat history display ─────────────────────────────────────────────────
     for msg in messages:
@@ -51,13 +51,11 @@ def show_chat_page():
     question = st.chat_input("Ask a question about your PDFs…")
 
     if question:
-        # Display user message immediately
         with st.chat_message("user"):
             st.markdown(question)
         messages.append({"role": "user", "content": question, "sources": [], "confidence": None})
         save_chat_message(user_id, session_id, "user", question)
 
-        # Get and display AI response
         with st.chat_message("assistant"):
             with st.spinner("Searching PDFs and thinking…"):
                 try:
@@ -66,8 +64,22 @@ def show_chat_page():
                         for m in messages[:-1]
                     ]
                     answer, sources, confidence = answer_question(question, session_id, history_for_ai)
+
+                except RuntimeError as e:
+                    err = str(e)
+                    if "quota" in err.lower() or "rate" in err.lower() or "429" in err.lower():
+                        answer = (
+                            "⏳ **Rate limit reached.** You've hit the free-tier daily quota for the "
+                            "Gemini API. Please wait a few minutes and try again.\n\n"
+                            "💡 Tip: Visit [ai.dev/rate-limit](https://ai.dev/rate-limit) to check your usage, "
+                            "or upgrade to a paid plan for higher limits."
+                        )
+                    else:
+                        answer = f"❌ Error: {err}"
+                    sources, confidence = [], 0.0
+
                 except Exception as e:
-                    answer = f"❌ Error generating answer: {e}"
+                    answer = f"❌ Unexpected error: {e}"
                     sources, confidence = [], 0.0
                     with st.expander("Error details"):
                         st.code(traceback.format_exc())
@@ -91,13 +103,12 @@ def show_chat_page():
     # ── Clear chat ────────────────────────────────────────────────────────────
     if messages:
         st.divider()
-        if st.button("🗑️ Clear Chat History", use_container_width=False):
+        if st.button("🗑️ Clear Chat History"):
             st.session_state[chat_key] = []
             st.rerun()
 
 
 def _render_metadata(msg: dict):
-    """Show source pages and confidence score below an AI reply."""
     sources = msg.get("sources", [])
     confidence = msg.get("confidence")
 
@@ -108,12 +119,12 @@ def _render_metadata(msg: dict):
                 for s in sources:
                     st.markdown(f"- **{s['filename']}** — Page {s['page_num']}")
     with cols[1]:
-        if confidence is not None:
+        if confidence is not None and confidence > 0:
             pct = int(confidence * 100)
             color = "#22c55e" if pct >= 70 else "#f59e0b" if pct >= 40 else "#ef4444"
             st.markdown(
-                f"<div style='text-align:center; padding:6px; border-radius:8px; "
-                f"background:{color}22; border:1px solid {color}; color:{color}; font-weight:600;'>"
+                f"<div style='text-align:center;padding:6px;border-radius:8px;"
+                f"background:{color}22;border:1px solid {color};color:{color};font-weight:600;'>"
                 f"Confidence: {pct}%</div>",
                 unsafe_allow_html=True,
             )

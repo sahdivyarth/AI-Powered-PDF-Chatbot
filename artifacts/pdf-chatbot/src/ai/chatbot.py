@@ -1,13 +1,15 @@
 """
-AI chatbot using Google Gemini 2.0 Flash via the google-genai SDK (v2).
-Answers questions strictly from uploaded PDF context.
+AI chatbot using Google Gemini via the google-genai SDK (v2).
+Includes model fallback and rate-limit retry so free-tier quotas are handled gracefully.
 """
 
 import os
 import re
+import time
 from typing import List, Dict, Any, Tuple
 from google import genai
 from google.genai import types
+from google.genai.errors import ClientError
 
 from src.pdf_processor.vectorstore import similarity_search
 
@@ -23,7 +25,16 @@ Rules:
 5. At the end of your response, include a line like: "Confidence: 85%"
 """
 
-MODEL = "gemini-2.0-flash"
+# Models tried in order — falls back if one is rate-limited or unavailable
+MODELS = [
+    "gemini-2.0-flash-lite",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+]
+
+MAX_RETRIES = 2       # per model
+RETRY_WAIT  = 16      # seconds between retries on 429
 
 
 def _client() -> genai.Client:
@@ -31,19 +42,54 @@ def _client() -> genai.Client:
 
 
 def _generate(prompt: str, system: str = None) -> str:
-    """Single-turn generation with optional system instruction."""
+    """
+    Try each model in MODELS order.
+    On 429 rate-limit: wait RETRY_WAIT seconds and retry up to MAX_RETRIES times,
+    then move to the next model.
+    """
     client = _client()
     config = types.GenerateContentConfig(
         temperature=0.2,
         max_output_tokens=2048,
         system_instruction=system,
     )
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=prompt,
-        config=config,
+
+    last_error = None
+    for model in MODELS:
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                    config=config,
+                )
+                return response.text
+            except ClientError as e:
+                last_error = e
+                if e.status_code == 429:
+                    # Extract suggested retry delay if available
+                    wait = RETRY_WAIT
+                    delay_match = re.search(r"retry.*?(\d+)s", str(e), re.IGNORECASE)
+                    if delay_match:
+                        wait = int(delay_match.group(1)) + 1
+                    if attempt < MAX_RETRIES:
+                        time.sleep(wait)
+                        continue       # retry same model
+                    else:
+                        break          # move to next model
+                else:
+                    break              # non-rate-limit error → try next model
+            except Exception as e:
+                last_error = e
+                break                  # unexpected error → try next model
+
+    # All models exhausted
+    raise RuntimeError(
+        f"All Gemini models are unavailable. Last error: {last_error}\n\n"
+        "If you are on the free tier, you may have hit your daily request quota. "
+        "Please wait a few minutes and try again, or check your quota at "
+        "https://ai.dev/rate-limit"
     )
-    return response.text
 
 
 def answer_question(
@@ -52,7 +98,7 @@ def answer_question(
     chat_history: List[Dict[str, str]] = None,
 ) -> Tuple[str, List[Dict[str, Any]], float]:
     """
-    Retrieve relevant chunks from vector store, build prompt, get answer from Gemini.
+    Retrieve relevant chunks, build prompt, get answer from Gemini.
     Returns: (answer, sources, confidence)
     """
     chunks = similarity_search(question, session_id, k=6)
@@ -85,13 +131,13 @@ def answer_question(
             role = "User" if turn["role"] == "user" else "Assistant"
             history_text += f"{role}: {turn['content']}\n\n"
 
-    prompt = f"""Context from PDFs:
-{context_text}
-
-{"Previous conversation:" + chr(10) + history_text if history_text else ""}
-Question: {question}
-
-Answer using only the context above. Cite page references. End with a Confidence score (0-100%)."""
+    prompt = (
+        f"Context from PDFs:\n{context_text}\n\n"
+        + (f"Previous conversation:\n{history_text}\n" if history_text else "")
+        + f"Question: {question}\n\n"
+        "Answer using only the context above. Cite page references. "
+        "End with a Confidence score (0-100%)."
+    )
 
     answer_text = _generate(prompt, system=SYSTEM_PROMPT)
 
@@ -107,16 +153,13 @@ Answer using only the context above. Cite page references. End with a Confidence
 def generate_summary(pages_text: str, summary_type: str = "short") -> str:
     """Generate summaries of different types using Gemini."""
     prompts = {
-        "short": "Write a concise executive summary (3-5 sentences) of the following document.",
-        "detailed": "Write a comprehensive, detailed summary of the following document, covering all major topics.",
-        "bullet": "Summarise the following document as structured bullet points grouped under clear headings.",
-        "chapter": "Identify and summarise each chapter or major section separately with clear labels.",
+        "short":    "Write a concise executive summary (3-5 sentences) of the following document.",
+        "detailed": "Write a comprehensive, detailed summary covering all major topics.",
+        "bullet":   "Summarise as structured bullet points grouped under clear headings.",
+        "chapter":  "Identify and summarise each chapter or major section with clear labels.",
     }
     instruction = prompts.get(summary_type, prompts["short"])
-
     truncated = pages_text[:12000]
     if len(pages_text) > 12000:
         truncated += "\n\n[Note: Document truncated. Showing first portion.]"
-
-    prompt = f"{instruction}\n\nDocument:\n{truncated}"
-    return _generate(prompt)
+    return _generate(f"{instruction}\n\nDocument:\n{truncated}")
