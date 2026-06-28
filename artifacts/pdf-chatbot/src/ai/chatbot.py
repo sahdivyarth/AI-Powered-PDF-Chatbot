@@ -1,14 +1,13 @@
 """
-AI chatbot using Google Gemini via LangChain.
-Answers questions strictly from the uploaded PDF context.
+AI chatbot using Google Gemini 2.0 Flash via the google-genai SDK (v2).
+Answers questions strictly from uploaded PDF context.
 """
 
 import os
 import re
 from typing import List, Dict, Any, Tuple
-
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
+from google import genai
+from google.genai import types
 
 from src.pdf_processor.vectorstore import similarity_search
 
@@ -24,15 +23,27 @@ Rules:
 5. At the end of your response, include a line like: "Confidence: 85%"
 """
 
+MODEL = "gemini-2.0-flash"
 
-def get_llm():
-    api_key = os.environ.get("GOOGLE_API_KEY", "")
-    return ChatGoogleGenerativeAI(
-        model="gemini-1.5-flash",
-        google_api_key=api_key,
+
+def _client() -> genai.Client:
+    return genai.Client(api_key=os.environ.get("GOOGLE_API_KEY", ""))
+
+
+def _generate(prompt: str, system: str = None) -> str:
+    """Single-turn generation with optional system instruction."""
+    client = _client()
+    config = types.GenerateContentConfig(
         temperature=0.2,
         max_output_tokens=2048,
+        system_instruction=system,
     )
+    response = client.models.generate_content(
+        model=MODEL,
+        contents=prompt,
+        config=config,
+    )
+    return response.text
 
 
 def answer_question(
@@ -53,6 +64,7 @@ def answer_question(
             0.0,
         )
 
+    # Build context block with source metadata
     context_parts = []
     sources = []
     seen = set()
@@ -66,25 +78,22 @@ def answer_question(
         )
     context_text = "\n\n---\n\n".join(context_parts)
 
-    messages = [SystemMessage(content=SYSTEM_PROMPT)]
+    # Build conversation history as plain text turns
+    history_text = ""
     if chat_history:
         for turn in chat_history[-6:]:
-            if turn["role"] == "user":
-                messages.append(HumanMessage(content=turn["content"]))
-            else:
-                messages.append(AIMessage(content=turn["content"]))
+            role = "User" if turn["role"] == "user" else "Assistant"
+            history_text += f"{role}: {turn['content']}\n\n"
 
-    user_message = f"""Context from PDFs:
+    prompt = f"""Context from PDFs:
 {context_text}
 
+{"Previous conversation:" + chr(10) + history_text if history_text else ""}
 Question: {question}
 
 Answer using only the context above. Cite page references. End with a Confidence score (0-100%)."""
-    messages.append(HumanMessage(content=user_message))
 
-    llm = get_llm()
-    response = llm.invoke(messages)
-    answer_text = response.content
+    answer_text = _generate(prompt, system=SYSTEM_PROMPT)
 
     # Extract confidence score
     confidence = 0.75
@@ -96,7 +105,7 @@ Answer using only the context above. Cite page references. End with a Confidence
 
 
 def generate_summary(pages_text: str, summary_type: str = "short") -> str:
-    """Generate summaries of different types."""
+    """Generate summaries of different types using Gemini."""
     prompts = {
         "short": "Write a concise executive summary (3-5 sentences) of the following document.",
         "detailed": "Write a comprehensive, detailed summary of the following document, covering all major topics.",
@@ -110,6 +119,4 @@ def generate_summary(pages_text: str, summary_type: str = "short") -> str:
         truncated += "\n\n[Note: Document truncated. Showing first portion.]"
 
     prompt = f"{instruction}\n\nDocument:\n{truncated}"
-    llm = get_llm()
-    response = llm.invoke([HumanMessage(content=prompt)])
-    return response.content
+    return _generate(prompt)
