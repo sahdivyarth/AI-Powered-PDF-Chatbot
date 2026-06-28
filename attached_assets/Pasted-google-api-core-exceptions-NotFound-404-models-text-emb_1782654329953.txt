@@ -1,0 +1,41 @@
+google.api_core.exceptions.NotFound: 404 models/text-embedding-004 is not found for API version v1beta, or is not supported for embedContent. Call ModelService.ListModels to see the list of available models and their supported methods.
+Traceback:
+File "/home/runner/workspace/artifacts/pdf-chatbot/app.py", line 55, in <module>
+    show_chat_page()
+File "/home/runner/workspace/artifacts/pdf-chatbot/src/ui/chat_page.py", line 61, in show_chat_page
+    answer, sources, confidence = answer_question(question, session_id, history_for_ai)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/artifacts/pdf-chatbot/src/ai/chatbot.py", line 47, in answer_question
+    chunks = similarity_search(question, session_id, k=6)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/artifacts/pdf-chatbot/src/pdf_processor/vectorstore.py", line 67, in similarity_search
+    qvec = np.array(embed_query(query), dtype="float32")
+                    ^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/artifacts/pdf-chatbot/src/ai/embeddings.py", line 44, in embed_query
+    result = genai.embed_content(
+             ^^^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/generativeai/embedding.py", line 213, in embed_content
+    embedding_response = client.embed_content(
+                         ^^^^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/ai/generativelanguage_v1beta/services/generative_service/client.py", line 1263, in embed_content
+    response = rpc(
+               ^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/api_core/gapic_v1/method.py", line 128, in __call__
+    return wrapped_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/api_core/retry/retry_unary.py", line 294, in retry_wrapped_func
+    return retry_target(
+           ^^^^^^^^^^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/api_core/retry/retry_unary.py", line 156, in retry_target
+    next_sleep = _retry_error_helper(
+                 ^^^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/api_core/retry/retry_base.py", line 216, in _retry_error_helper
+    raise final_exc from source_exc
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/api_core/retry/retry_unary.py", line 147, in retry_target
+    result = target()
+             ^^^^^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/api_core/timeout.py", line 130, in func_with_timeout
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+File "/home/runner/workspace/.pythonlibs/lib/python3.11/site-packages/google/api_core/grpc_helpers.py", line 57, in error_remapped_callable
+    raise exceptions.from_grpc_error(exc) from exc

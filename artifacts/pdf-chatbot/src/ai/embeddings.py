@@ -1,49 +1,35 @@
 """
-Embedding model using Google Gemini text-embedding-004.
-No local model download required — uses the same GOOGLE_API_KEY.
+Embedding model using Google Gemini via LangChain's GoogleGenerativeAIEmbeddings.
+Uses langchain-google-genai (already installed) which targets the stable v1 API.
 """
 
 import os
-from functools import lru_cache
 from typing import List
-import google.generativeai as genai
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
 
-def get_api_key() -> str:
-    return os.environ.get("GOOGLE_API_KEY", "")
+def _get_model() -> GoogleGenerativeAIEmbeddings:
+    return GoogleGenerativeAIEmbeddings(
+        model="models/text-embedding-004",
+        google_api_key=os.environ.get("GOOGLE_API_KEY", ""),
+    )
 
 
 def embed_texts(texts: List[str]) -> List[List[float]]:
     """
-    Embed a list of texts using Gemini text-embedding-004.
-    Returns a list of float vectors (always a list-of-lists, never a flat list).
+    Embed a list of texts. Returns a list of float vectors (list-of-lists).
+    Batches automatically to stay within API limits.
     """
-    genai.configure(api_key=get_api_key())
-    vectors = []
-    # Batch in groups of 100 (API limit)
+    model = _get_model()
+    all_vectors: List[List[float]] = []
     batch_size = 100
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
-        result = genai.embed_content(
-            model="models/text-embedding-004",
-            content=batch,
-            task_type="retrieval_document",
-        )
-        embedding = result["embedding"]
-        # When batch has 1 item the API may return a flat list of floats
-        # instead of a list-of-lists. Normalise to list-of-lists.
-        if embedding and not isinstance(embedding[0], (list, tuple)):
-            embedding = [embedding]
-        vectors.extend(embedding)
-    return vectors
+        vecs = model.embed_documents(batch)
+        all_vectors.extend(vecs)
+    return all_vectors
 
 
 def embed_query(query: str) -> List[float]:
     """Embed a single query string."""
-    genai.configure(api_key=get_api_key())
-    result = genai.embed_content(
-        model="models/text-embedding-004",
-        content=query,
-        task_type="retrieval_query",
-    )
-    return result["embedding"]
+    return _get_model().embed_query(query)
